@@ -1,0 +1,271 @@
+{
+  "name": "Москва на 30 дней",
+  "nodes": [
+    {
+      "id": "a7df7948-6c0c-484d-b302-fdaefbf59ba0",
+      "name": "Проверить вручную",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "bf376af5-dd64-4f64-9ae3-eed8f8c74866",
+      "name": "Каждые 5 минут",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "2e4233e9-22c1-4017-81f6-bc33477cdffd",
+      "name": "Календарь Москвы",
+      "type": "n8n-nodes-npilot.npilot",
+      "typeVersion": 1,
+      "position": [
+        230,
+        100
+      ],
+      "parameters": {
+        "session": "new",
+        "mode": "action",
+        "steps": {
+          "step": [
+            {
+              "action": "navigate",
+              "url": "https://www.gismeteo.ru/weather-moscow-4368/month/",
+              "waitUntil": "domcontentloaded",
+              "timeout": 45000
+            },
+            {
+              "action": "waitForSelector",
+              "selector": ".widget-month .row-item-month-date .maxt temperature-value",
+              "waitState": "attached",
+              "timeout": 20000
+            },
+            {
+              "action": "evaluate",
+              "expression": "()=>{\n const selector='.widget-month .row-item-month-date';\n const region = 'Europe/Moscow';\n const parts=new Intl.DateTimeFormat('en-GB',{timeZone:region,day:'2-digit',month:'2-digit',year:'numeric'}).formatToParts(new Date());\n const get=k=>Number(parts.find(p=>p.type===k).value);\n const cursor=new Date(Date.UTC(get('year'),get('month')-1,get('day')));\n const text=e=>(e?.textContent||'').trim().replace(/\\s+/g,' ');\n const num=el=>{\n   const value=(el?.getAttribute('value')??text(el)).replace('−','-').replace(',','.').replace('°','').trim();\n   return value!=='' && Number.isFinite(Number(value)) ? Number(value) : null;\n };\n const rows=[];\n const cards=Array.from(document.querySelectorAll(selector)).filter(e=>!e.classList.contains('is-past'));\n for(const card of cards){\n   const label=text(card.querySelector('.date'));\n   const day=Number(label.match(/\\d{1,2}/)?.[0]);\n   if(!day||day!==cursor.getUTCDate()) continue;\n   const max=num(card.querySelector('.maxt temperature-value'));\n   const min=num(card.querySelector('.mint temperature-value'));\n   const desc=(card.getAttribute('data-tooltip')||card.querySelector('.icon')?.getAttribute('title')||'').trim();\n   rows.push({'Дата':cursor.toISOString().slice(0,10),'Погода':desc,'Макс. температура':max,'Мин. температура':min});\n   cursor.setUTCDate(cursor.getUTCDate()+1);\n   if(rows.length===30)break;\n }\n return rows;\n}",
+              "outputField": "result"
+            },
+            {
+              "action": "closeSession"
+            }
+          ]
+        },
+        "options": {
+          "headless": true
+        }
+      }
+    },
+    {
+      "id": "a0eb3075-7116-4b97-b349-d33c101f46c5",
+      "name": "Проверить 30 дней",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return (()=> {\n const rows=$input.first().json.result;\n if(!Array.isArray(rows)||rows.length!==30)throw new Error('В календаре нет 30 последовательных дней от сегодняшней даты. Проверьте доступность сайта и разметку.');\n const days=new Set();\n for(const row of rows) {\n   const d=row['Дата'], hi=row['Макс. температура'], lo=row['Мин. температура'];\n   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(d)||days.has(d)||!Number.isFinite(hi)||!Number.isFinite(lo)||hi<lo||!row['Погода'])throw new Error('Неполная или повторная запись за '+d);\n   days.add(d);\n }\n return [{json:{result:rows}}];\n})();"
+      }
+    },
+    {
+      "id": "f300a53a-7c68-48ef-8c19-e485b1c2cc85",
+      "name": "По строке на день",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        685,
+        100
+      ],
+      "parameters": {
+        "fieldToSplitOut": "result",
+        "include": "noOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "2f33dae0-a8bd-476c-8016-e1b5c0746bd5",
+      "name": "Прогноз в Excel",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        900,
+        100
+      ],
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "data",
+        "options": {
+          "headerRow": true,
+          "sheetName": "Москва",
+          "fileName": "=moscow_forecast_{{ $now.setZone('Europe/Moscow').toFormat('dd-MM-yyyy_HH-mm-ss') }}.xlsx"
+        }
+      }
+    },
+    {
+      "id": "acb8f658-e2e9-42df-b47d-38d88977e58b",
+      "name": "Сохранить на диск",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        100
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ 'C:/Users/USERNAME/.n8n-files/' + $binary.data.fileName }}",
+        "dataPropertyName": "data",
+        "options": {
+          "append": false
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "7bb61693-8c31-4854-90f1-201eaf599a2a",
+      "name": "Отправить прогноз",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1350,
+        100
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "sender@example.invalid",
+        "toEmail": "recipient@example.invalid",
+        "subject": "Прогноз погоды на месяц. Москва",
+        "emailFormat": "text",
+        "text": "Во вложении прогноз погоды в Москве на ближайшие 30 дней. Температура указана в градусах Цельсия. Источник — GISMETEO.",
+        "options": {
+          "attachments": "data",
+          "appendAttribution": false
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "a47b3b07-f07d-4bf2-a6cd-2d5cd2660c32",
+      "name": "Настройка",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        874,
+        -195
+      ],
+      "parameters": {
+        "width": 690,
+        "height": 195,
+        "color": 5,
+        "content": "## Первый запуск\nНажмите Execute workflow и скачайте data в узле «Прогноз в Excel».\n\nДля сохранения замените USERNAME в пути и включите запись. Для рассылки укажите оба адреса, выберите SMTP и включите последний узел. Расписание включайте отдельно после проверки."
+      }
+    }
+  ],
+  "connections": {
+    "Проверить вручную": {
+      "main": [
+        [
+          {
+            "node": "Календарь Москвы",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Каждые 5 минут": {
+      "main": [
+        [
+          {
+            "node": "Календарь Москвы",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Календарь Москвы": {
+      "main": [
+        [
+          {
+            "node": "Проверить 30 дней",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Проверить 30 дней": {
+      "main": [
+        [
+          {
+            "node": "По строке на день",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "По строке на день": {
+      "main": [
+        [
+          {
+            "node": "Прогноз в Excel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Прогноз в Excel": {
+      "main": [
+        [
+          {
+            "node": "Сохранить на диск",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сохранить на диск": {
+      "main": [
+        [
+          {
+            "node": "Отправить прогноз",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Moscow"
+  },
+  "pinData": {},
+  "versionId": "285dac95-30ea-40b9-b442-371ad8710789",
+  "tags": []
+}
