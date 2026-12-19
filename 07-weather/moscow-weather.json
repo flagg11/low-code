@@ -61,7 +61,7 @@
             },
             {
               "action": "evaluate",
-              "expression": "()=>{\n const selector='.widget-month .row-item-month-date';\n const region = 'Europe/Moscow';\n const parts=new Intl.DateTimeFormat('en-GB',{timeZone:region,day:'2-digit',month:'2-digit',year:'numeric'}).formatToParts(new Date());\n const get=k=>Number(parts.find(p=>p.type===k).value);\n const cursor=new Date(Date.UTC(get('year'),get('month')-1,get('day')));\n const text=e=>(e?.textContent||'').trim().replace(/\\s+/g,' ');\n const num=el=>{\n   const value=(el?.getAttribute('value')??text(el)).replace('−','-').replace(',','.').replace('°','').trim();\n   return value!=='' && Number.isFinite(Number(value)) ? Number(value) : null;\n };\n const rows=[];\n const cards=Array.from(document.querySelectorAll(selector)).filter(e=>!e.classList.contains('is-past'));\n for(const card of cards){\n   const label=text(card.querySelector('.date'));\n   const day=Number(label.match(/\\d{1,2}/)?.[0]);\n   if(!day||day!==cursor.getUTCDate()) continue;\n   const max=num(card.querySelector('.maxt temperature-value'));\n   const min=num(card.querySelector('.mint temperature-value'));\n   const desc=(card.getAttribute('data-tooltip')||card.querySelector('.icon')?.getAttribute('title')||'').trim();\n   rows.push({'Дата':cursor.toISOString().slice(0,10),'Погода':desc,'Макс. температура':max,'Мин. температура':min});\n   cursor.setUTCDate(cursor.getUTCDate()+1);\n   if(rows.length===30)break;\n }\n return rows;\n}",
+              "expression": "()=>{\n const selector='.widget-month .row-item-month-date';\n const region = 'Europe/Moscow';\n const parts=new Intl.DateTimeFormat('en-GB',{timeZone:region,day:'2-digit',month:'2-digit',year:'numeric'}).formatToParts(new Date());\n const get=k=>Number(parts.find(p=>p.type===k).value);\n const cursor=new Date(Date.UTC(get('year'),get('month')-1,get('day')));\n const text=e=>(e?.textContent||'').trim().replace(/\\s+/g,' ');\n const num=el=>{\n   const value=(el?.getAttribute('value')??text(el)).replace('−','-').replace(',','.').replace('°','').trim();\n   return value!=='' && Number.isFinite(Number(value)) ? Number(value) : null;\n };\n const rows=[];\n const cards=Array.from(document.querySelectorAll(selector)).filter(e=>!e.classList.contains('is-past'));\n for(const card of cards){\n   const label=text(card.querySelector('.date'));\n   const day=Number(label.match(/\\d{1,2}/)?.[0]);\n   if(!day||day!==cursor.getUTCDate()) continue;\n   const max=num(card.querySelector('.maxt temperature-value'));\n   const min=num(card.querySelector('.mint temperature-value'));\n   const desc=(card.getAttribute('data-tooltip')||card.querySelector('.icon')?.getAttribute('title')||'').trim();\n   rows.push({'Дата':cursor.toISOString().slice(0,10),'Погода':desc,'Макс. температура':max,'Мин. температура':min});\n   cursor.setUTCDate(cursor.getUTCDate()+1);\n   if(rows.length===30)break;\n }\n if(rows.length !== 30) throw new Error('Не удалось получить 30 дней подряд.');\n const days = new Set();\n for (const row of rows) {\n   const d=row['Дата'], hi=row['Макс. температура'], lo=row['Мин. температура'];\n   if(days.has(d) || hi===null || lo===null || hi<lo || !row['Погода'])\n     throw new Error('Проверьте данные за '+d);\n   days.add(d);\n }\n return rows;\n}",
               "outputField": "result"
             },
             {
@@ -75,26 +75,12 @@
       }
     },
     {
-      "id": "a0eb3075-7116-4b97-b349-d33c101f46c5",
-      "name": "Проверить 30 дней",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        460,
-        100
-      ],
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "return (()=> {\n const rows=$input.first().json.result;\n if(!Array.isArray(rows)||rows.length!==30)throw new Error('В календаре нет 30 последовательных дней от сегодняшней даты. Проверьте доступность сайта и разметку.');\n const days=new Set();\n for(const row of rows) {\n   const d=row['Дата'], hi=row['Макс. температура'], lo=row['Мин. температура'];\n   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(d)||days.has(d)||!Number.isFinite(hi)||!Number.isFinite(lo)||hi<lo||!row['Погода'])throw new Error('Неполная или повторная запись за '+d);\n   days.add(d);\n }\n return [{json:{result:rows}}];\n})();"
-      }
-    },
-    {
       "id": "f300a53a-7c68-48ef-8c19-e485b1c2cc85",
       "name": "По строке на день",
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1,
       "position": [
-        685,
+        460,
         100
       ],
       "parameters": {
@@ -109,7 +95,7 @@
       "type": "n8n-nodes-base.convertToFile",
       "typeVersion": 1.1,
       "position": [
-        900,
+        675,
         100
       ],
       "parameters": {
@@ -128,7 +114,7 @@
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1,
       "position": [
-        1120,
+        895,
         100
       ],
       "parameters": {
@@ -147,7 +133,7 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        1350,
+        1125,
         100
       ],
       "parameters": {
@@ -170,7 +156,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        874,
+        649,
         -195
       ],
       "parameters": {
@@ -205,17 +191,6 @@
       ]
     },
     "Календарь Москвы": {
-      "main": [
-        [
-          {
-            "node": "Проверить 30 дней",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Проверить 30 дней": {
       "main": [
         [
           {
@@ -266,6 +241,6 @@
     "timezone": "Europe/Moscow"
   },
   "pinData": {},
-  "versionId": "285dac95-30ea-40b9-b442-371ad8710789",
+  "versionId": "b0d44fa8-dfd0-4ee0-9f05-06a013cdde97",
   "tags": []
 }
